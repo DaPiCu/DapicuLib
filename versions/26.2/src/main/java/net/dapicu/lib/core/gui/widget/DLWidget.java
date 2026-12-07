@@ -1,0 +1,33 @@
+package net.dapicu.lib.core.gui.widget;
+
+import net.dapicu.lib.core.render.GuiContext;
+import net.dapicu.lib.core.render.DLGraphics2D;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.network.chat.Component;
+
+public abstract class DLWidget extends AbstractWidget {
+    public DLWidget(final int x, final int y, final int width, final int height) {
+        this(x, y, width, height, Component.empty());
+    }
+
+    public DLWidget(final int x, final int y, final int width, final int height, final Component message) {
+        super(x, y, width, height, message);
+    }
+
+    @Override
+    protected void updateWidgetNarration(final NarrationElementOutput output) {}
+
+    @Override
+    public void playDownSound(final SoundManager soundManager) {}
+
+    @Override
+    protected final void extractWidgetRenderState(final GuiGraphicsExtractor extractor, final int mouseX, final int mouseY, final float a) {
+        this.extract(GuiContext.graphics(extractor), mouseX, mouseY, a);
+    }
+
+    protected void extract(final DLGraphics2D graphics, final int mouseX, final int mouseY, final float a) {
+    }
+}

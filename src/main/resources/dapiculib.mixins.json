@@ -1,0 +1,37 @@
+{
+	"required": true,
+	"package": "net.dapicu.lib.core.mixin",
+	"plugin": "net.dapicu.lib.core.integration.DaPiCuLibMixinPlugin",
+	"compatibilityLevel": "JAVA_${java_version}",
+	"client": [
+		"modmenu.ModsScreenMixin",
+		"events.ClientPlayNetworkMixin",
+		"events.ConnectionMixin",
+		"events.HudMixin",
+		"events.KeyboardHandlerMixin",
+		"events.LevelRendererMixin",
+		"events.LocalPlayerMixin",
+		"events.MinecraftMixin",
+		"events.MouseHandlerMixin",
+		"events.MultiPlayerGameModeMixin",
+		"events.PacketHandleMixin",
+		"core.render.liquidglass.client.ScreenRenderMixin",
+		"core.render.perf.LoadingOverlayWarmupMixin",
+		"core.render.liquidglass.logical.LiquidGlassGameRendererMixin",
+		"core.render.item.GuiItemAtlasMixin",
+		"core.render.msdf.MsdfGuiRendererMixin",
+		"core.render.preview.PictureInPictureCaptureMixin",
+		"core.render.toast.ToastManagerMixin",
+		"core.render.toast.PresentMixin",
+		"core.render.toast.VulkanModPresentMixin",
+		"core.keys.KeyMappingCategoryMixin",
+		"mods.ClientPacketListenerMixin",
+		"mods.LivingEntityMixin",
+		"mods.LocalPlayerMixin",
+		"mods.MultiPlayerGameModeMixin",
+		"core.render.blur.GuiRenderStateBlurOnceMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

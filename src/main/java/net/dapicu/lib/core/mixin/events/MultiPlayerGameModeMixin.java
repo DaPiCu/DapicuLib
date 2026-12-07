@@ -1,0 +1,18 @@
+package net.dapicu.lib.core.mixin.events;
+
+import net.dapicu.lib.api.event.DaPiCuLibEvents;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(MultiPlayerGameMode.class)
+public class MultiPlayerGameModeMixin {
+    @Inject(method = "attack", at = @At("HEAD"))
+    public void onAttackEntity(final Player player, final Entity target, final CallbackInfo ci) {
+        DaPiCuLibEvents.ATTACK_ENTITY.invoker().attack(player, target);
+    }
+}

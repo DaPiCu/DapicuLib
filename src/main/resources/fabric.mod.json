@@ -1,0 +1,49 @@
+{
+	"schemaVersion": 1,
+	"id": "dapiculib",
+	"version": "${version}",
+	"name": "DaPiCu Lib",
+	"description": "Liquid-glass config library and UI toolkit for DaPiCu's mods. Based on WalksyLib by Walksy (MIT).",
+	"authors": [
+		"DaPiCu"
+	],
+	"contact": {
+		"homepage": "https://dapicu.com"
+	},
+	"license": "MIT",
+	"icon": "assets/dapiculib/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"net.dapicu.lib.core.DaPiCuLibEntrypoint"
+		],
+		"modmenu": [
+			"net.dapicu.lib.core.integration.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		"dapiculib.mixins.json"
+	],
+	"accessWidener": "dapiculib.accesswidener",
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"fabric-api": "*",
+		"minecraft": "${minecraft_dependency}",
+		"java": ">=${java_version}"
+	},
+	"recommends": {
+		"modmenu": "*"
+	},
+	"custom": {
+		"modmenu": {
+			"badges": [
+				"library"
+			]
+		}
+	},
+	"contributors": [
+		"Walksy (WalksyLib, original code)",
+		"RedxAx (ReGlass, liquid glass foundation)",
+		"sxmurxy0 (Render Enhancer 2D, MSDF text)"
+	]
+}

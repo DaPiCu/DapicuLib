@@ -1,0 +1,483 @@
+package net.dapicu.lib.core.config.internal;
+
+import net.dapicu.lib.core.DaPiCuLib;
+import net.dapicu.lib.api.config.Config;
+import net.dapicu.lib.api.config.option.Category;
+import net.dapicu.lib.api.config.option.Option;
+import net.dapicu.lib.api.config.option.OptionDescription;
+import net.dapicu.lib.api.config.option.OptionGroup;
+import net.dapicu.lib.api.config.option.Options;
+import net.dapicu.lib.api.config.option.builder.LiquidGlassOptionBuilder;
+import net.dapicu.lib.api.config.value.GlassParam;
+import net.dapicu.lib.api.config.value.LiquidGlass;
+import net.dapicu.lib.api.config.value.DLColor;
+import net.dapicu.lib.core.gui.DLScreen;
+import net.dapicu.lib.core.gui.style.Theme;
+import net.dapicu.lib.core.gui.style.UiStyle;
+import net.dapicu.lib.core.gui.DaPiCuLibPanelScreen;
+import net.dapicu.lib.core.gui.modal.PopoverHost;
+import net.dapicu.lib.core.gui.widget.options.control.LiquidKnob;
+import net.dapicu.lib.core.gui.widget.options.control.ControlLayers;
+import net.dapicu.lib.core.gui.widget.options.category.CategoryTabBar;
+import net.dapicu.lib.core.render.DLRenderSystem;
+import net.dapicu.lib.core.render.glass.api.GlassStyle;
+import net.dapicu.lib.core.render.glass.api.LiquidGlassConstants;
+import net.dapicu.lib.core.toast.DLToast;
+import net.dapicu.lib.core.toast.ToastCorner;
+import net.dapicu.lib.core.toast.DLToastManager;
+import net.dapicu.lib.api.config.PathUtils;
+import net.minecraft.util.Mth;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.function.Supplier;
+
+public final class AppearanceConfig {
+    public static final String CATEGORY = "Appearance";
+    private static final int PERCENT_MIN = 0;
+    private static final int PERCENT_MAX = 300;
+    private static final int PERCENT_DEFAULT = 100;
+    private static final int TOAST_CORNER_RADIUS = 16;
+    private static final float TOAST_PREVIEW_WIDTH = 170f;
+    private static final float TOAST_PREVIEW_HEIGHT = 44f;
+    private static final LiquidGlass LEGACY_TOAST_GLASS = LiquidGlass.CARD.withCornerRadius(TOAST_CORNER_RADIUS);
+    private static final LiquidGlass TOAST_GLASS = new LiquidGlass(LiquidKnob.GLASS_BLUR, LiquidGlass.THEME_TINT, 100, LiquidGlass.CARD.refraction(), 100, TOAST_CORNER_RADIUS, LiquidGlass.CARD.lensWidth(), LiquidGlass.CARD.fringe());
+    private static final int TOAST_TIME_MIN = 25;
+    private static final int TOAST_TIME_MAX = 400;
+    private static final int TOAST_SIZE_MIN = 50;
+    private static final int TOAST_SIZE_MAX = 200;
+    private static final int TOAST_SIZE_DEFAULT = 85;
+    private static final int UI_SCALE_MIN = 50;
+    private static final int UI_SCALE_MAX = 200;
+    private final Map<Surface, LiquidGlass> surfaceGlass = new EnumMap<>(Surface.class);
+    private DLColor accent = new DLColor(Theme.DARK.accentRgb());
+    private int scrollGlide = 150;
+    private UiStyle style = UiStyle.MODERN;
+    private UiStyle queuedStyle;
+    private Theme queuedTheme;
+    private ToastCorner toastCorner = ToastCorner.TOP_RIGHT;
+    private LiquidGlass toastGlass = TOAST_GLASS;
+    private int toastTime = 100;
+    private int toastSize = TOAST_SIZE_DEFAULT;
+    private int uiScale = PERCENT_DEFAULT;
+    private Config config;
+    private boolean sidebarCategories;
+    private boolean focusRing;
+    private boolean updateChecks = true;
+    private Option<Boolean> updateChecksOption;
+
+    private enum Surface {
+        BACKGROUND("Background", "The main panel and the world behind it", LiquidGlassConstants.BLUR_PANEL, 1, 2, 34, 6f, 0f, 18, 180f, 56f, DaPiCuLibPanelScreen::panelStyle),
+        SIDE_PANELS("Side Panels", "The mods list and category rail", 0, 1, 1, 40, 4f, 1f, 12, 150f, 48f, DaPiCuLibPanelScreen::sidebarStyle),
+        TAB_BAR("Tab Bar", "The category strip, search bar and Reset button", 0, 1, 1, 30, 2f, 0f, LiquidGlass.MAX_CORNER_RADIUS, 180f, 26f, CategoryTabBar::barStyle),
+        POPOVERS("Popovers", "Dropdowns, color pickers and other floating panels", LiquidGlassConstants.BLUR_POPOVER, 2, 6, 30, 2f, 0f, 14, 160f, 56f, () -> PopoverHost.panelStyle(PopoverHost.PANEL_LAYER)),
+        CONTROLS("Controls", "Switches, sliders, buttons, cards and text boxes", LiquidKnob.GLASS_BLUR, 1, 1, 30, 2f, 0f, LiquidGlass.MAX_CORNER_RADIUS, 40f, 24f, () -> LiquidKnob.lensedKnobStyle(ControlLayers.KNOB));
+
+        private final String label;
+        private final String description;
+        private final int authoredBlur;
+        private final LiquidGlass defaults;
+        private final LiquidGlass legacyDefaults;
+        private final Supplier<GlassStyle> look;
+        private final float previewWidth;
+        private final float previewHeight;
+
+        Surface(final String label, final String description, final int authoredBlur, final int blurMultiplier, final int legacyBlurMultiplier, final int refraction, final float lensWidth, final float fringe, final int cornerRadius, final float previewWidth, final float previewHeight, final Supplier<GlassStyle> look) {
+            this.previewWidth = previewWidth;
+            this.previewHeight = previewHeight;
+            this.label = label;
+            this.description = description;
+            this.authoredBlur = authoredBlur;
+            this.defaults = new LiquidGlass(authoredBlur * blurMultiplier, LiquidGlass.THEME_TINT, 100, refraction, 100, cornerRadius, lensWidth, fringe);
+            this.legacyDefaults = this.defaults.withBlur(authoredBlur * legacyBlurMultiplier);
+            this.look = look;
+        }
+    }
+
+    public AppearanceConfig() {
+        GlassStyle.restyler(this::restyle);
+        for (final Surface surface : Surface.values()) {
+            this.surfaceGlass.put(surface, surface.defaults);
+        }
+    }
+
+    public Config config() {
+        if (this.config == null) {
+            this.updateChecksOption = Options.ofBoolean("Notify For New Updates", this::checksForUpdates, true, this::setUpdateChecks).visibility(() -> false).build();
+            this.config = Config.builder()
+                .path(PathUtils.ofGlobalDir("dapiculib"))
+                .sharedFile()
+                .seedFrom(PathUtils.ofLibraryDir("dapiculib"))
+                .movedFrom(PathUtils.ofConfigDir("dapiculib-appearance"))
+                .category(Category.builder(CATEGORY)
+                    .library()
+                    .group(OptionGroup.builder("General")
+                        .option(Options.ofEnum("Style", this::targetStyle, UiStyle.MODERN, this::setStyle, UiStyle.class).build())
+                        .option(Options.ofBoolean("Light Mode", this::targetLightMode, true, this::setLightMode).build())
+                        .option(Options.ofNumber("UI Scale", () -> this.uiScale, PERCENT_DEFAULT, this::setUiScale).range(UI_SCALE_MIN, UI_SCALE_MAX, 5).build())
+                        .option(Options.ofNumber("Scroll Smoothness", () -> this.scrollGlide, 150, v -> this.scrollGlide = v).range(PERCENT_MIN, PERCENT_MAX, 5).description("How long scrolling keeps gliding after you stop").build())
+                        .option(Options.ofBoolean("Text Box Focus Ring", this::focusRing, false, v -> this.focusRing = v)
+                            .description(OptionDescription.ofText(() -> "Sweep a light around the edge of a text box while it is being typed in."))
+                            .build())
+                        .build())
+                    .group(OptionGroup.builder("Notifications")
+                        .option(Options.ofEnum("Corner", this::toastCorner, ToastCorner.TOP_RIGHT, this::setToastCorner, ToastCorner.class)
+                            .description(OptionDescription.ofText(() -> "Which corner notifications sit in and animate out of."))
+                            .build())
+                            .option(Options.ofNumber("Size", () -> this.toastSize, TOAST_SIZE_DEFAULT, v -> this.toastSize = v).saveKey("Notification Size").range(TOAST_SIZE_MIN, TOAST_SIZE_MAX, 5).description("How big notification cards are, as a percentage of their normal size").build())
+                            .option(Options.ofNumber("Time On Screen", () -> this.toastTime, 100, v -> this.toastTime = v).range(TOAST_TIME_MIN, TOAST_TIME_MAX, 5).build())
+                            .option(this.updateChecksOption)
+                            .option(Options.ofButton("Show Me One", this::previewToast).build())
+                        .build())
+                    .group(OptionGroup.builder("Glass")
+                        .option(this.glass(Surface.BACKGROUND))
+                        .option(this.glass(Surface.SIDE_PANELS))
+                        .option(this.glass(Surface.TAB_BAR))
+                        .option(this.glass(Surface.POPOVERS))
+                        .option(this.glass(Surface.CONTROLS))
+                        .option(Options.ofLiquidGlass("Notifications", () -> this.toastGlass, TOAST_GLASS, v -> this.toastGlass = LEGACY_TOAST_GLASS.equals(v) ? TOAST_GLASS : v).saveKey("Notifications Glass").preview(glass -> glass.toastStyle(0, 1f)).previewSize(TOAST_PREVIEW_WIDTH, TOAST_PREVIEW_HEIGHT).description("The notification cards").build())
+                        .build())
+                    .group(OptionGroup.builder("Accent")
+                        .option(Options.ofColor("Accent Colour", () -> this.accent, new DLColor(Theme.DARK.accentRgb()), this::setAccent).disableAlpha().disableChroma().build())
+                        .build())
+                    .build())
+                .build();
+            this.config.load();
+        }
+        return this.config;
+    }
+    
+
+    public void save() {
+        if (this.config != null) {
+            this.config.save();
+        }
+    }
+
+    private Option<LiquidGlass> glass(final Surface surface) {
+        final LiquidGlassOptionBuilder builder = Options.ofLiquidGlass(surface.label, () -> this.surfaceGlass.get(surface), surface.defaults, v -> this.surfaceGlass.put(surface, surface.legacyDefaults.equals(v) ? surface.defaults : v))
+            .saveKey(surface.label + " Glass")
+            .description(surface.description)
+            .preview(glass -> restyle(surface.look.get(), surface, glass))
+            .previewSize(surface.previewWidth, surface.previewHeight);
+        if (surface == Surface.TAB_BAR) {
+            builder.fixedBlur();
+        }
+        return builder.build();
+    }
+
+    private void previewToast() {
+        DaPiCuLib.getInstance()
+            .getToastManager()
+            .submit(DLToast.of("Notifications", "This is what a toast looks like!").info());
+    }
+
+    public void setAccent(final DLColor value) {
+        value.setRainbow(false);
+        this.accent = value;
+        Theme.setAccentOverride(0xFF000000 | rgb(value));
+        DaPiCuLibPanelScreen.applyAppearance();
+    }
+
+    public int accent() {
+        return rgb(this.accent);
+    }
+
+    private static int rgb(final DLColor color) {
+        return (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
+    }
+
+    public float uiScale() {
+        return this.uiScale / 100f;
+    }
+
+    private void setUiScale(final int value) {
+        final int clamped = Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, value));
+        if (this.uiScale == clamped) {
+            return;
+        }
+        this.uiScale = clamped;
+        DaPiCuLibPanelScreen.applyAppearance();
+    }
+
+    public UiStyle style() {
+        return this.style;
+    }
+
+    public UiStyle targetStyle() {
+        return this.queuedStyle != null ? this.queuedStyle : this.style;
+    }
+
+    private void setStyle(final UiStyle value) {
+        final UiStyle next = value == null ? UiStyle.MODERN : value;
+        if (this.targetStyle() == next) {
+            return;
+        }
+        this.queuedStyle = next;
+        if (DaPiCuLibPanelScreen.swapAppearance(() -> this.applyStyle(next))) {
+            return;
+        }
+        this.applyStyle(next);
+        DaPiCuLibPanelScreen.applyAppearance();
+    }
+
+    private void applyStyle(final UiStyle value) {
+        this.style = value;
+        if (this.queuedStyle == value) {
+            this.queuedStyle = null;
+        }
+    }
+
+    public boolean focusRing() {
+        return this.focusRing;
+    }
+
+    public boolean checksForUpdates() {
+        return this.updateChecks;
+    }
+
+    public Option<Boolean> updateChecksOption() {
+        this.config();
+        return this.updateChecksOption;
+    }
+
+    private void setUpdateChecks(final boolean updateChecks) {
+        final boolean changed = this.updateChecks != updateChecks;
+        this.updateChecks = updateChecks;
+        if (changed) {
+            DaPiCuLib.getInstance().applyUpdateChecks();
+        }
+    }
+
+    public boolean sidebarCategories() {
+        return this.sidebarCategories;
+    }
+
+    public void setSidebarCategories(final boolean value) {
+        if (this.sidebarCategories == value) {
+            return;
+        }
+        this.sidebarCategories = value;
+        DaPiCuLibPanelScreen.applyAppearance();
+    }
+
+    public int panelTint() {
+        return Theme.get().panelTint();
+    }
+
+    public int sidebarTint() {
+        return Theme.get().sidebarTint();
+    }
+
+    public int tabBarTint() {
+        return Theme.get().fieldTint();
+    }
+
+    public LiquidGlass toastGlass() {
+        return this.toastGlass;
+    }
+
+    public static LiquidGlass defaultToastGlass() {
+        return TOAST_GLASS;
+    }
+
+    public float toastTimeScale() {
+        return this.toastTime / 100f;
+    }
+
+    public float toastSizeScale() {
+        return Math.max(TOAST_SIZE_MIN, Math.min(TOAST_SIZE_MAX, this.toastSize)) / 100f;
+    }
+
+    public ToastCorner toastCorner() {
+        return this.toastCorner;
+    }
+
+    private void setToastCorner(final ToastCorner value) {
+        this.toastCorner = value == null ? ToastCorner.TOP_RIGHT : value;
+    }
+
+    public boolean lightMode() {
+        return DaPiCuLibPanelScreen.THEME != Theme.DARK;
+    }
+
+    private boolean targetLightMode() {
+        return (this.queuedTheme != null ? this.queuedTheme : DaPiCuLibPanelScreen.THEME) != Theme.DARK;
+    }
+
+    public void setLightMode(final boolean light) {
+        final Theme wanted = light ? Theme.LIGHT : Theme.DARK;
+        if (this.targetLightMode() == light) {
+            return;
+        }
+        this.queuedTheme = wanted;
+        if (DaPiCuLibPanelScreen.swapAppearance(() -> this.applyTheme(wanted))) {
+            return;
+        }
+        this.applyTheme(wanted);
+        DaPiCuLibPanelScreen.applyAppearance();
+    }
+
+    private void applyTheme(final Theme theme) {
+        DaPiCuLibPanelScreen.THEME = theme;
+        if (this.queuedTheme == theme) {
+            this.queuedTheme = null;
+        }
+    }
+
+    private static Surface surfaceFor(final int layer) {
+        if (layer <= DaPiCuLibPanelScreen.PANEL_LAYER) {
+            return Surface.BACKGROUND;
+        }
+        if (layer == DaPiCuLibPanelScreen.SIDEBAR_LAYER) {
+            return Surface.SIDE_PANELS;
+        }
+        if (layer == CategoryTabBar.BAR_LAYER) {
+            return Surface.TAB_BAR;
+        }
+        if (layer >= DLToastManager.PANEL_LAYER) {
+            return null;
+        }
+        if (PopoverHost.isPanelLayer(layer)) {
+            return Surface.POPOVERS;
+        }
+        return Surface.CONTROLS;
+    }
+
+    private static boolean applies(final GlassStyle style) {
+        return style != null && style.isThemed() && !style.isAppearanceExempt() && !DLRenderSystem.inHud();
+    }
+
+    private static boolean shapes(final GlassStyle style) {
+        return style != null && style.isCornerThemed() && !style.isAppearanceExempt() && !DLRenderSystem.inHud();
+    }
+
+    public float cornerRadius(final GlassStyle style, final float radius, final float width, final float height) {
+        if (!shapes(style)) {
+            return radius;
+        }
+        final Surface surface = surfaceFor(style.getAppearanceLayer());
+        if (surface == null) {
+            return radius;
+        }
+        final int wanted = this.surfaceGlass.get(surface).cornerRadius();
+        final int reference = surface.defaults.cornerRadius();
+        if (wanted == reference || reference <= 0) {
+            return radius;
+        }
+        final float half = 0.5f * Math.min(width, height);
+        final float authored = radius < 0f ? half : radius;
+        return Math.max(0f, Math.min(half, authored * wanted / reference));
+    }
+
+    public GlassStyle restyle(final GlassStyle style) {
+        if (!applies(style)) {
+            return style;
+        }
+        final Surface surface = surfaceFor(style.getAppearanceLayer());
+        return surface == null ? style : restyle(style, surface, this.surfaceGlass.get(surface));
+    }
+
+    private static GlassStyle restyle(final GlassStyle style, final Surface surface, final LiquidGlass glass) {
+        final LiquidGlass defaults = surface.defaults;
+        final int authored = Math.max(0, style.getBlurRadius());
+        final int scaledBlur;
+        if (surface.authoredBlur <= 0) {
+            scaledBlur = authored + glass.blur();
+        } else if (authored > 0) {
+            scaledBlur = Math.round(authored * (float) glass.blur() / surface.authoredBlur);
+        } else {
+            scaledBlur = Math.max(0, glass.blur() - surface.authoredBlur);
+        }
+        final int blur = style.isLabelled() ? authored : scaledBlur;
+        final boolean tinted = !glass.followsTheme() || glass.tintStrength() != 100;
+        final boolean refracted = glass.refraction() != defaults.refraction();
+        final boolean lensed = glass.lensWidth() != defaults.lensWidth();
+        final boolean fringed = glass.fringe() != defaults.fringe();
+        final boolean shaded = glass.shadow() != defaults.shadow();
+        final boolean innerShaded = glass.innerShadow() != defaults.innerShadow() || glass.shadows() != defaults.shadows();
+        final boolean advanced = !glass.advanced().isEmpty();
+        if (blur == authored && !tinted && !refracted && !lensed && !fringed && !shaded && !innerShaded && !advanced) {
+            return style;
+        }
+        final GlassStyle restyled = style.copy().blurRadius(Math.min(LiquidGlassConstants.MAX_BLUR_RADIUS, blur));
+        if (tinted) {
+            restyled.tint(glass.tintColor(style.getTintColor()), glass.tintAlpha(style.getTintAlpha()));
+            fadeToneWithTint(restyled, style, glass.tintStrength() / 100f);
+        }
+        if (refracted) {
+            restyled.refractionReach(adjust(style.getRefractionReach(), glass.refraction() / 100f, defaults.refraction() / 100f))
+                .refractionStrength(adjust(style.getRefStrength(), glass.refraction() / 100f, defaults.refraction() / 100f))
+                .bevel(adjust(style.getBevelHeight(), glass.refraction() / 100f, defaults.refraction() / 100f));
+        }
+        if (lensed) {
+            restyled.refractionThickness(adjust(style.getRefThickness(), glass.lensWidth(), defaults.lensWidth()));
+        }
+        if (fringed) {
+            restyled.refractionDispersion(adjust(style.getRefDispersion(), glass.fringe(), defaults.fringe()));
+        }
+        if (shaded) {
+            restyled.dropShadowStrength(glass.shadow() / Math.max(1f, defaults.shadow()));
+        }
+        if (shaded || innerShaded) {
+            glass.applyShadows(restyled, glass.shadow() / Math.max(1f, defaults.shadow()));
+        }
+        if (advanced) {
+            applyAdvanced(restyled, surface.look.get(), glass);
+        }
+        return restyled;
+    }
+
+    private static void fadeToneWithTint(final GlassStyle restyled, final GlassStyle source, final float strength) {
+        if (strength >= 1f) {
+            return;
+        }
+        final float keep = Math.max(0f, strength);
+        restyled.chroma(Mth.lerp(keep, 1f, source.getChroma()));
+        if (source.getToneCeiling() <= source.getToneFloor()) {
+            return;
+        }
+        if (keep <= 0f) {
+            restyled.toneRange(0f, 0f);
+            return;
+        }
+        restyled.toneRange(Mth.lerp(keep, 0f, source.getToneFloor()), Mth.lerp(keep, 1f, source.getToneCeiling()));
+    }
+
+    private static void applyAdvanced(final GlassStyle style, final GlassStyle reference, final LiquidGlass glass) {
+        final float pixelScale = style.isScaleResolved() ? DLScreen.uiScaleFactor() : 1f;
+        glass.advanced().forEach((param, wanted) -> {
+            switch (param.kind()) {
+                case COLOR, ABSOLUTE -> param.set(style, wanted);
+                case PIXELS -> param.set(style, adjustSigned(param.get(style), wanted, param.get(reference), pixelScale));
+                case RATIO -> param.set(style, adjustSigned(param.get(style), wanted, param.get(reference), 1f));
+            }
+        });
+    }
+
+    private static float adjustSigned(final float authored, final float wanted, final float reference, final float additiveScale) {
+        return Math.abs(reference) > 1e-5f ? authored * wanted / reference : authored + wanted * additiveScale;
+    }
+
+    private static float adjust(final float authored, final float wanted, final float reference) {
+        return Math.max(0f, reference > 0f ? authored * wanted / reference : authored + wanted);
+    }
+
+    public int blurRadius(final int authored, final int layer) {
+        return Math.max(0, Math.min(LiquidGlassConstants.MAX_BLUR_RADIUS, authored));
+    }
+
+    public int scrollGlidePercent() {
+        return this.scrollGlide;
+    }
+
+    public float scrollGlideSpeed(final float authoredRate) {
+        if (this.scrollGlide <= 0) {
+            return 0f;
+        }
+        if (this.scrollGlide == 100) {
+            return authoredRate;
+        }
+        return authoredRate * 100f / this.scrollGlide;
+    }
+}

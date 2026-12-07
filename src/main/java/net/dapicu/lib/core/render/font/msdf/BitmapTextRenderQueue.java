@@ -1,0 +1,260 @@
+package net.dapicu.lib.core.render.font.msdf;
+
+import net.dapicu.lib.core.DaPiCuLibConstants;
+import net.dapicu.lib.core.render.ContentStretch;
+import net.dapicu.lib.core.render.DevicePixels;
+import net.dapicu.lib.core.render.OverlayBounds;
+import net.dapicu.lib.core.render.DLGraphics2D;
+import net.dapicu.lib.core.render.DLRenderSystem;
+import net.dapicu.lib.core.render.element.DLRect;
+import net.dapicu.lib.core.render.gpu.DLFilter;
+import net.dapicu.lib.core.render.gpu.DLMapping;
+import net.dapicu.lib.core.render.gpu.DLPass;
+import net.dapicu.lib.core.render.gpu.DLTexture;
+import net.dapicu.lib.core.render.gpu.DLTransform;
+import net.dapicu.lib.core.render.gpu.DLUniformBuffer;
+import net.dapicu.lib.core.render.gpu.DLVertexBuffer;
+import net.dapicu.lib.core.render.perf.UiProfiler;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3x2f;
+import org.joml.Matrix4f;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+@Environment(EnvType.CLIENT)
+public final class BitmapTextRenderQueue {
+    private static final Matrix4f MODEL_VIEW = new Matrix4f();
+    private static final List<Item> QUEUE = new ArrayList<>();
+    private static final List<Item> EARLY = new ArrayList<>();
+    private static final List<Item> CONTENT = new ArrayList<>();
+    private static final List<Item> POPOVER = new ArrayList<>();
+    private static final List<Item> DEV = new ArrayList<>();
+    private static final List<Item> TOP = new ArrayList<>();
+    private static final DLVertexBuffer TAIL_VERTS = DLRenderSystem.vertexBuffer("dapiculib bitmap text verts");
+    private static final DLVertexBuffer EARLY_VERTS = DLRenderSystem.vertexBuffer("dapiculib bitmap text verts (early)");
+    private static final DLVertexBuffer CONTENT_VERTS = DLRenderSystem.vertexBuffer("dapiculib bitmap text verts (content)");
+    private static final DLVertexBuffer POPOVER_VERTS = DLRenderSystem.vertexBuffer("dapiculib bitmap text verts (popover)");
+    private static final DLVertexBuffer DEV_VERTS = DLRenderSystem.vertexBuffer("dapiculib bitmap text verts (dev)");
+    private static final DLVertexBuffer TOP_VERTS = DLRenderSystem.vertexBuffer("dapiculib bitmap text verts (top)");
+    private static final Supplier<String> PASS_LABEL = () -> "dapiculib bitmap text";
+
+    private record Item(BitmapFontAtlas atlas, float layoutScale, String text, Matrix3x2f pose, float x, float y, int color, @Nullable DLRect scissor, @Nullable ContentStretch stretch, boolean snap) {}
+
+    private BitmapTextRenderQueue() {
+    }
+
+    static void enqueue(final DLGraphics2D graphics, final BitmapFontAtlas atlas, final float layoutScale, final String text, final Matrix3x2f pose, final float x, final float y, final int color, @Nullable final DLRect scissor) {
+        final boolean snap = atlas.pixelArt() ? DevicePixels.isAxisAligned(pose) : !DLRenderSystem.inMotion() && DevicePixels.isUnscaled(pose);
+        final ContentStretch stretch = ContentStretch.current();
+        if (stretch == null && DLRenderSystem.inHud() && DLRenderSystem.hudBatching()) {
+            DLRenderSystem.deferHudText(graphics.context(), BitmapTextElement.of(atlas, layoutScale, text, pose, x, y, color, snap, scissor));
+            return;
+        }
+        QUEUE.add(new Item(atlas, layoutScale, text, pose, x, y, color, scissor, stretch, snap));
+    }
+
+    static void enqueueShadowed(final DLGraphics2D graphics, final BitmapFontAtlas atlas, final float layoutScale, final String text, final Matrix3x2f pose, final float x, final float y, final int color, final float shadowX, final float shadowY, final int shadowColor, @Nullable final DLRect scissor) {
+        final boolean snap = atlas.pixelArt() ? DevicePixels.isAxisAligned(pose) : !DLRenderSystem.inMotion() && DevicePixels.isUnscaled(pose);
+        final ContentStretch stretch = ContentStretch.current();
+        if (stretch == null && DLRenderSystem.inHud() && DLRenderSystem.hudBatching()) {
+            DLRenderSystem.deferHudText(graphics.context(), BitmapTextElement.shadowed(atlas, layoutScale, text, pose, x, y, color, shadowX, shadowY, shadowColor, snap, scissor));
+            return;
+        }
+        QUEUE.add(new Item(atlas, layoutScale, text, pose, x + shadowX, y + shadowY, shadowColor, scissor, stretch, snap));
+        QUEUE.add(new Item(atlas, layoutScale, text, pose, x, y, color, scissor, stretch, snap));
+    }
+
+    public static void markEarlySince(final int mark) {
+        if (mark >= QUEUE.size()) {
+            return;
+        }
+        final List<Item> tail = QUEUE.subList(Math.max(0, mark), QUEUE.size());
+        EARLY.addAll(tail);
+        tail.clear();
+    }
+
+    public static int queuedCount() {
+        return QUEUE.size();
+    }
+
+    public static void markContentSince(final int mark) {
+        if (mark >= QUEUE.size()) {
+            return;
+        }
+        final List<Item> tail = QUEUE.subList(Math.max(0, mark), QUEUE.size());
+        CONTENT.addAll(tail);
+        tail.clear();
+    }
+
+    public static void markPopoverContentSince(final int mark) {
+        if (mark >= QUEUE.size()) {
+            return;
+        }
+        final List<Item> tail = QUEUE.subList(Math.max(0, mark), QUEUE.size());
+        POPOVER.addAll(tail);
+        tail.clear();
+    }
+
+    public static void markDevSince(final int mark) {
+        if (mark >= QUEUE.size()) {
+            return;
+        }
+        final List<Item> tail = QUEUE.subList(Math.max(0, mark), QUEUE.size());
+        DEV.addAll(tail);
+        tail.clear();
+    }
+
+    public static void markTopSince(final int mark) {
+        if (mark >= QUEUE.size()) {
+            return;
+        }
+        final List<Item> tail = QUEUE.subList(Math.max(0, mark), QUEUE.size());
+        TOP.addAll(tail);
+        tail.clear();
+    }
+
+    public static boolean hasEarly() {
+        return !EARLY.isEmpty();
+    }
+
+    public static boolean hasContent() {
+        return !CONTENT.isEmpty();
+    }
+
+    public static boolean hasPopoverContent() {
+        return !POPOVER.isEmpty();
+    }
+
+    public static void flushEarly(final DLTexture target) {
+        render(EARLY, new DLTexture[] {target}, true, EARLY_VERTS, DLRenderSystem.earlyTextBounds());
+    }
+
+    public static void flushContent(final DLTexture overlay) {
+        render(CONTENT, new DLTexture[] {overlay}, true, CONTENT_VERTS, DLRenderSystem.contentBounds());
+    }
+
+    public static void flushPopoverContent(final DLTexture overlay) {
+        render(POPOVER, new DLTexture[] {overlay}, true, POPOVER_VERTS, DLRenderSystem.popoverContentBounds());
+    }
+
+    public static void flush() {
+        if (!EARLY.isEmpty()) {
+            QUEUE.addAll(0, EARLY);
+            EARLY.clear();
+        }
+        if (!CONTENT.isEmpty()) {
+            QUEUE.addAll(0, CONTENT);
+            CONTENT.clear();
+        }
+        if (!POPOVER.isEmpty()) {
+            QUEUE.addAll(0, POPOVER);
+            POPOVER.clear();
+        }
+        render(QUEUE, new DLTexture[] {DLRenderSystem.mainTarget()}, true, TAIL_VERTS, null);
+    }
+
+    public static void flushDev() {
+        render(DEV, new DLTexture[] {DLRenderSystem.mainTarget()}, true, DEV_VERTS, null);
+    }
+
+    public static void flushTop() {
+        render(TOP, new DLTexture[] {DLRenderSystem.mainTarget()}, true, TOP_VERTS, null);
+    }
+
+    private static void render(final List<Item> queue, final DLTexture[] targets, final boolean ownProjection, final DLVertexBuffer vertexSlot, @Nullable final OverlayBounds bounds) {
+        if (queue.isEmpty()) {
+            return;
+        }
+        record GroupKey(BitmapFontAtlas atlas, @Nullable DLRect scissor, boolean stretched, boolean smooth) {}
+        final Map<GroupKey, List<Item>> byAtlas = new LinkedHashMap<>();
+        GroupKey key = null;
+        List<Item> bucket = null;
+        for (final Item item : queue) {
+            final boolean stretched = item.stretch() != null;
+            final boolean smooth = item.atlas().pixelArt() ? Math.abs(item.layoutScale() - Math.round(item.layoutScale())) > 1e-4f : !item.snap();
+            if (bucket == null || key.atlas() != item.atlas() || key.stretched() != stretched || key.smooth() != smooth || !Objects.equals(key.scissor(), item.scissor())) {
+                key = new GroupKey(item.atlas(), item.scissor(), stretched, smooth);
+                bucket = byAtlas.computeIfAbsent(key, k -> new ArrayList<>());
+            }
+            bucket.add(item);
+        }
+        final Matrix4f modelView = MODEL_VIEW.setTranslation(0f, 0f, -11000f);
+        final DLTransform transform = DLRenderSystem.transform(modelView);
+        record Group(BitmapFontAtlas atlas, @Nullable DLRect scissor, boolean stretched, boolean smooth, List<Item> items, int totalGlyphs, int byteOffset, int byteLength) {}
+        final List<Group> groups = new ArrayList<>();
+        int totalBytes = 0;
+        for (final var entry : byAtlas.entrySet()) {
+            final BitmapFontAtlas atlas = entry.getKey().atlas();
+            final List<Item> items = entry.getValue();
+            int totalGlyphs = 0;
+            for (final Item it : items) {
+                totalGlyphs += atlas.countRenderable(it.text());
+            }
+            if (totalGlyphs == 0) {
+                continue;
+            }
+            final int byteLength = totalGlyphs * 4 * MsdfRenderQueue.VERTEX_STRIDE;
+            groups.add(new Group(atlas, entry.getKey().scissor(), entry.getKey().stretched(), entry.getKey().smooth(), items, totalGlyphs, totalBytes, byteLength));
+            totalBytes += byteLength;
+            if (DaPiCuLibConstants.DEV_BUILD) {
+                UiProfiler.count(UiProfiler.Counter.GLYPHS, totalGlyphs);
+            }
+        }
+        if (groups.isEmpty()) {
+            queue.clear();
+            return;
+        }
+        try (final DLMapping map = vertexSlot.map(totalBytes)) {
+            final ByteBuffer buf = map.data();
+            buf.order(ByteOrder.nativeOrder());
+            for (final Group group : groups) {
+                buf.position(group.byteOffset());
+                for (final Item item : group.items()) {
+                    group.atlas().buildVerticesRaw(buf, item.pose(), item.text(), item.x(), item.y(), item.color(), bounds, item.layoutScale(), item.stretch(), item.snap());
+                }
+            }
+        }
+        final int targetHeightPx = DLRenderSystem.targetHeight();
+        final DLUniformBuffer projection = ownProjection ? MsdfRenderQueue.guiProjection() : null;
+        for (final DLTexture target : targets) {
+            if (DaPiCuLibConstants.DEV_BUILD) {
+                UiProfiler.count(UiProfiler.Counter.RENDER_PASSES, 1L);
+            }
+            try (final DLPass pass = DLRenderSystem.pass(PASS_LABEL, target)) {
+                for (final Group group : groups) {
+                    int[] rect = null;
+                    if (group.scissor() != null) {
+                        rect = DevicePixels.scissorToRenderPass(group.scissor(), targetHeightPx);
+                        if (rect == null) {
+                            continue;
+                        }
+                    }
+                    pass.pipeline(group.atlas().pixelArt() ? BitmapTextPipeline.pixel() : group.stretched() ? BitmapTextPipeline.stretched() : BitmapTextPipeline.get());
+                    if (ownProjection) {
+                        pass.uniform("Projection", projection);
+                    } else {
+                        pass.defaultUniforms();
+                    }
+                    pass.transforms(transform);
+                    pass.texture("Sampler0", DLRenderSystem.texture(group.atlas().texture()), group.smooth() || !group.atlas().pixelArt() && group.stretched() ? DLFilter.LINEAR : DLFilter.NEAREST);
+                    if (rect != null) {
+                        pass.scissor(rect[0], rect[1], rect[2], rect[3]);
+                    } else {
+                        pass.noScissor();
+                    }
+                    pass.drawQuads(vertexSlot, group.byteOffset(), group.byteLength(), group.totalGlyphs() * 4);
+                }
+            }
+        }
+        queue.clear();
+    }
+}
